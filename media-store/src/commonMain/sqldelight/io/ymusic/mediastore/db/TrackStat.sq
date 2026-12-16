@@ -1,0 +1,36 @@
+-- Coconut: per-track star rating (0-5) and audiobook resume point.
+CREATE TABLE trackStat (
+    itemId       INTEGER PRIMARY KEY REFERENCES mediaItem(id) ON DELETE CASCADE,
+    rating       INTEGER NOT NULL DEFAULT 0,
+    resumeMs     INTEGER
+);
+
+-- Lyrics imported from an .lrc (or typed), keyed by the stable playlist code so they survive moves/rescans.
+CREATE TABLE importedLyrics (
+    code TEXT NOT NULL PRIMARY KEY,
+    text TEXT NOT NULL
+);
+
+ensureStat:
+INSERT OR IGNORE INTO trackStat(itemId) VALUES (?);
+
+setRating:
+UPDATE trackStat SET rating = ? WHERE itemId = ?;
+
+setResume:
+UPDATE trackStat SET resumeMs = ? WHERE itemId = ?;
+
+statFor:
+SELECT * FROM trackStat WHERE itemId = ?;
+
+allRatings:
+SELECT itemId, rating FROM trackStat WHERE rating > 0;
+
+lyricsFor:
+SELECT text FROM importedLyrics WHERE code = ?;
+
+putLyrics:
+INSERT OR REPLACE INTO importedLyrics(code, text) VALUES (?, ?);
+
+deleteLyrics:
+DELETE FROM importedLyrics WHERE code = ?;

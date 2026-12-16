@@ -1252,4 +1252,9 @@
     <string name="ymix_store_app_title">Support Development</string>
     <string name="ymix_store_app_body">Purchases go through our Support Development app on Google Play. It's a paid app: buying it also gives your account Premium and ymix tickets. If you already have it, update it.</string>
     <string name="ymix_store_app_open">Open Google Play</string>
+    <string name="coconut_sort_artist">Artist</string>
+    <string name="coconut_sort_album">Album</string>
+    <string name="coconut_sort_year">Year</string>
+    <string name="coconut_sort_length">Length</string>
+    <string name="coconut_sort_size">File size</string>
 </resources>

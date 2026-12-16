@@ -28,6 +28,9 @@ object FfmpegInfoParser {
         """^Stream #\d+:(\d+)(?:\[[^\]]*\])?(?:\(([^)]+)\))?:\s*(Audio|Video|Subtitle|Data|Attachment):\s*(.*)$"""
     )
     private val HZ = Regex("""(\d+)\s*Hz""")
+    // Sample format: "s16", "s32 (24 bit)", "s16p", "fltp", "u8"… — the explicit "(N bit)" wins.
+    private val BITS_EXPLICIT = Regex("""\((\d+) bit\)""")
+    private val SAMPLE_FMT = Regex("""^(u8|s16|s32|s64|flt|dbl)p?\b""")
     private val KBPS = Regex("""(\d+)\s*kb/s""")
     private val DIMENSIONS = Regex("""^(\d+)x(\d+)""")          // anchored: skips hex tags like 0x6134706D
     private val FPS = Regex("""([\d.]+)\s*fps""")
@@ -157,6 +160,7 @@ object FfmpegInfoParser {
                 duration = null, // not printed per-stream in the text dump
                 sample = params.firstNotNullOfOrNull { HZ.find(it)?.groupValues?.get(1)?.toLong() },
                 channels = params.firstNotNullOfOrNull { parseChannels(it) },
+                bitsPerSample = parseBits(params),
                 bitrate = params.firstNotNullOfOrNull { KBPS.find(it)?.groupValues?.get(1)?.toLong()?.times(1000) },
                 metadataMap = MetadataMap(meta),
                 disposition = disposition,
@@ -195,6 +199,20 @@ object FfmpegInfoParser {
         val frac = m.groupValues[4]
         val fracMs = if (frac.isEmpty()) 0L else ("0.$frac".toDouble() * 1000).toLong()
         return ((h * 3600 + min * 60 + s) * 1000) + fracMs
+    }
+
+    /** Bits per sample from the sample-format param, or null (float formats carry no meaningful depth). */
+    private fun parseBits(params: List<String>): Int? {
+        params.firstNotNullOfOrNull { BITS_EXPLICIT.find(it)?.groupValues?.get(1)?.toIntOrNull() }?.let { return it }
+        return params.firstNotNullOfOrNull { p ->
+            when (SAMPLE_FMT.find(p.trim())?.groupValues?.get(1)) {
+                "u8" -> 8
+                "s16" -> 16
+                "s32" -> 32
+                "s64" -> 64
+                else -> null
+            }
+        }
     }
 
     private fun parseChannels(param: String): Int? {

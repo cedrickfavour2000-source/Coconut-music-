@@ -40,7 +40,14 @@ data class MediaStoreItem(
     val createdAt: Long,
     /** dB from the file's measured loudness to its target; null when unmeasured. */
     val loudnessGainDb: Double? = null,
+    /** Coconut audio details: Hz, channel count, bits per sample (lossless only); null when unknown. */
+    val sampleRate: Int? = null,
+    val channels: Int? = null,
+    val bitDepth: Int? = null,
 ) {
+    /** Hi-Res: lossless above CD quality (more than 16-bit, or more than 48 kHz). */
+    val isHiRes: Boolean get() = bitDepth != null && (bitDepth > 16 || (sampleRate ?: 0) > 48_000)
+
     /**
      * Stable content fingerprint used for playlist membership (see PlaylistItem): the YouTube video
      * id if present, else "@fileSize:durationSec". Derived from content, so it survives moves,

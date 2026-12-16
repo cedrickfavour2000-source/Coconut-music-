@@ -418,6 +418,24 @@ class MainActivity : FragmentActivity() {
         deferred.await()
     }
 
+    // Coconut: Google sign-in consent (Drive) runs through an IntentSender.
+    private var pendingIntentSender: CompletableDeferred<Intent?>? = null
+    private val intentSenderLauncher =
+        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            pendingIntentSender?.complete(if (result.resultCode == RESULT_OK) result.data else null)
+            pendingIntentSender = null
+        }
+
+    private val launchIntentSender: suspend (android.content.IntentSender) -> Intent? = { sender ->
+        pendingIntentSender?.complete(null)
+        val deferred = CompletableDeferred<Intent?>()
+        pendingIntentSender = deferred
+        withContext(Dispatchers.Main) {
+            intentSenderLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
+        }
+        deferred.await()
+    }
+
     private var pendingPermission: CompletableDeferred<Boolean>? = null
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -554,6 +572,9 @@ class MainActivity : FragmentActivity() {
         pendingCreate?.complete(null)
         pendingCreate = null
         if (app.documentOpener === openDocument) app.documentOpener = null
+        if (app.intentSenderLauncher === launchIntentSender) app.intentSenderLauncher = null
+        pendingIntentSender?.complete(null)
+        pendingIntentSender = null
         pendingOpen?.complete(null)
         pendingOpen = null
         if (app.permissionRequester === requestPermission) app.permissionRequester = null
@@ -599,6 +620,7 @@ class MainActivity : FragmentActivity() {
         (application as YMusicApplication).deviceOwnerAuth = confirmOwner
         (application as YMusicApplication).documentCreator = createDocument
         (application as YMusicApplication).documentOpener = openDocument
+        (application as YMusicApplication).intentSenderLauncher = launchIntentSender
         (application as YMusicApplication).permissionRequester = requestPermission
         sectionFor(intent)?.let { pendingSection.value = it }
         // A recreation re-delivers the launching intent; its link was already opened.

@@ -63,6 +63,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.ymusic.settings.AppSettings
+import io.ymusic.ui.icons.FIcons
+import io.ymusic.settings.flow
+import io.ymusic.settings.put
+import kotlinx.coroutines.launch
+import io.ymusic.ui.icons.LockFill
+import io.ymusic.ui.icons.LockOpen
 import io.ymusic.ui.resources.Res
 import io.ymusic.ui.resources.a11y_eq_preamp
 import io.ymusic.ui.resources.settings_system_audio_fx
@@ -159,7 +165,11 @@ private val EQ_PRESETS = listOf(
 internal fun EqualizerFxSheet(graph: AppGraph, onDismiss: () -> Unit) {
     val player = graph.player
     val config by player.config.collectAsStateWithLifecycle()
-    val enabled = config.inAppAudioFx
+    // Coconut EQ lock: while locked the faders, knobs, presets and Reset can't change (no accidental edits).
+    val eqLocked by remember(graph) { graph.settings.flow(CoconutSettings.eqLocked) }.collectAsStateWithLifecycle()
+    val lockScope = androidx.compose.runtime.rememberCoroutineScope()
+    val fxOn = config.inAppAudioFx
+    val enabled = fxOn && !eqLocked
     val bands = List(EQ_HZ.size) { config.eqBands.getOrElse(it) { 0f } }
     val scroll = rememberScrollState()
     val controls = if (enabled) Modifier else Modifier.alpha(DISABLED_ALPHA)
@@ -168,8 +178,17 @@ internal fun EqualizerFxSheet(graph: AppGraph, onDismiss: () -> Unit) {
         onDismiss = onDismiss,
         canScrollBackward = scroll.canScrollBackward,
         canScrollForward = scroll.canScrollForward,
-        titleAction = if (enabled) {
-            { PresetMenu(bands, onSelect = { player.setEqBands(it) }) }
+        titleAction = if (fxOn) {
+            {
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (enabled) PresetMenu(bands, onSelect = { player.setEqBands(it) })
+                    ActionIcon(
+                        if (eqLocked) FIcons.LockFill else FIcons.LockOpen,
+                        if (eqLocked) "Unlock equalizer" else "Lock equalizer",
+                        tint = if (eqLocked) DesignColors.Accent else DesignColors.InkSecondary,
+                    ) { lockScope.launch { graph.settings.put(CoconutSettings.eqLocked, !eqLocked) } }
+                }
+            }
         } else {
             null
         },

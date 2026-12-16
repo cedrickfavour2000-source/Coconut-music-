@@ -72,7 +72,11 @@ android {
         val devYmixUrl = localYmixServerUrl().orEmpty()
         buildConfigField("String", "DEV_YMIX_URL", "\"$devYmixUrl\"")
         // A dev server is plain http: cleartext is allowed only for a build whose service url is http.
-        manifestPlaceholders["usesCleartextTraffic"] = (configUrl.startsWith("http://") || devYmixUrl.startsWith("http://")).toString()
+        // Coconut: cleartext on, for the local stream proxy (127.0.0.1) and http:// WebDAV servers on a home network.
+        manifestPlaceholders["usesCleartextTraffic"] = "true"
+        // Coconut Google Drive: the OAuth *Web* client id (see COCONUT.md). Gradle property, env var, or empty (Drive hidden).
+        val driveClientId = (findProperty("coconut.driveClientId") as String?) ?: System.getenv("COCONUT_DRIVE_CLIENT_ID") ?: ""
+        buildConfigField("String", "DRIVE_WEB_CLIENT_ID", "\"$driveClientId\"")
         // The key remote engine/player bundles must be signed with. Empty = shipped bundles only.
         buildConfigField("String", "BUNDLE_PUBLIC_KEY", "\"${bundleSigningPublicKey()}\"")
         // The shipped engine_ymusic.js asset's revision (Versions.engineJsVersion).
@@ -90,6 +94,15 @@ android {
             reset()
             include(*appAbis.toTypedArray())
         }
+    }
+
+    // Coconut: one committed debug key (debug keys aren't secret), so every CI build installs over the last
+    // and Google sign-in for Drive sees a stable SHA-1.
+    signingConfigs.getByName("debug") {
+        storeFile = file("coconut-debug.keystore")
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
     }
 
     val releaseSigning = androidReleaseSigning()?.let { signing ->
@@ -122,7 +135,11 @@ android {
     }
 
     packaging {
-        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // smbj pulls BouncyCastle (signed jar metadata + version folders clash on merge).
+            excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/BCKEY.*", "META-INF/BC*.SF", "META-INF/BC*.DSA", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST")
+        }
         // libffmpeg.so (CLI) + :mse's libav*.so sit together under lib/<abi>/. Legacy packaging
         // extracts them to nativeLibraryDir so the scanner can exec() the CLI (mmap'd libs can't)
         // and both the CLI and MSE load the same libav via $ORIGIN.
@@ -184,6 +201,10 @@ dependencies {
     implementation(Libs.AndroidX.cameraLifecycle)
     implementation(Libs.AndroidX.cameraView)
     implementation(Libs.Zxing.core)
+    // Coconut network sources: WebDAV (okhttp), SMB 2/3 (smbj), Google Drive sign-in (Identity AuthorizationClient).
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.hierynomus:smbj:0.13.0")
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 }
 
 // The engine bundle ships as an ASSET, not a compiled-in constant (its version is the

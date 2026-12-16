@@ -21,7 +21,9 @@ sealed class StreamMetadata {
         val channels: Int?,
         val bitrate: Long?,
         override val metadataMap: MetadataMap,
-        override val disposition: Set<String>
+        override val disposition: Set<String>,
+        /** Bits per sample from the sample format (Coconut); null when not an integer PCM format. */
+        val bitsPerSample: Int? = null,
     ) : StreamMetadata()
 
     data class Video(

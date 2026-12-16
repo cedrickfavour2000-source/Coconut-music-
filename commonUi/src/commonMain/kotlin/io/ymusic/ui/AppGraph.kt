@@ -266,6 +266,8 @@ class AppGraph(
     val audioFocusSetting: Boolean = false,
     /** The player cache, for its size limit and Settings' usage line; null hides the setting. */
     val playerCache: io.ymusic.ytmedia.cache.MediaCache? = null,
+    /** Coconut: tag editing, lyrics, MusicBrainz and network sources; null where the shell has none. */
+    val coconut: io.ymusic.ui.coconut.CoconutPlatform? = null,
     /**
      * SponsorBlock skip-segment fetch, over [api]; null (no service) skips nothing. Shells pass a
      * SQLite [sponsorBlockStore] for cache + per-video whitelist.

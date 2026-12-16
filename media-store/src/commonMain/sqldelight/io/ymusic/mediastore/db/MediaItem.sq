@@ -30,7 +30,10 @@ CREATE TABLE mediaItem (
     createdAt            INTEGER NOT NULL,
     updatedAt            INTEGER NOT NULL,
     -- dB from the file's measured loudness to its target; NULL when unmeasured.
-    loudnessGainDb       REAL
+    loudnessGainDb       REAL,
+    sampleRate           INTEGER,
+    channels             INTEGER,
+    bitDepth             INTEGER
 );
 
 CREATE INDEX mediaItem_bucketId     ON mediaItem(bucketId);
@@ -45,8 +48,9 @@ insertItem:
 INSERT INTO mediaItem(
     bucketId, uri, title, mimeType, artist, album, genre, trackNumber, year, durationMs,
     audioCodec, videoCodec, subtitleCodec, bitrate, width, height, thumbnailStreamIndex,
-    youtubeVid, youtubeItags, fileSize, lastModified, deleted, createdAt, updatedAt, loudnessGainDb
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?);
+    youtubeVid, youtubeItags, fileSize, lastModified, deleted, createdAt, updatedAt, loudnessGainDb,
+    sampleRate, channels, bitDepth
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?);
 
 lastInsertRowId:
 SELECT last_insert_rowid();
@@ -61,7 +65,8 @@ UPDATE mediaItem SET
     bucketId = COALESCE(:bucketId, bucketId), uri = ?, title = ?, mimeType = ?, artist = ?, album = ?, genre = ?, trackNumber = ?,
     year = ?, durationMs = ?, audioCodec = ?, videoCodec = ?, subtitleCodec = ?, bitrate = ?,
     width = ?, height = ?, thumbnailStreamIndex = ?, youtubeVid = ?, youtubeItags = ?,
-    fileSize = ?, lastModified = ?, deleted = 0, updatedAt = ?, loudnessGainDb = ?
+    fileSize = ?, lastModified = ?, deleted = 0, updatedAt = ?, loudnessGainDb = ?,
+    sampleRate = ?, channels = ?, bitDepth = ?
 WHERE id = ?;
 
 -- The file was renamed/moved by the app: same row (playlist links, metadata), new location.
@@ -125,3 +130,7 @@ SELECT * FROM mediaItem WHERE youtubeVid = ? AND deleted = 0;
 -- Every YouTube video the Library holds a file of — what feeds mark "available offline".
 youtubeVideoIds:
 SELECT DISTINCT youtubeVid FROM mediaItem WHERE youtubeVid IS NOT NULL AND deleted = 0;
+
+-- Coconut tag editor: the file's tags were rewritten; mirror them without a rescan.
+updateTags:
+UPDATE mediaItem SET title = ?, artist = ?, album = ?, genre = ?, year = ?, trackNumber = ?, updatedAt = ? WHERE id = ?;

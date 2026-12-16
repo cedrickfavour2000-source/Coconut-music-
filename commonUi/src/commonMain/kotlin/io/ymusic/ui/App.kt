@@ -902,6 +902,10 @@ private fun AppRoot(
             sectionLayers[AppSection.Library]?.clear()
             openSection(AppSection.Library)
         }
+        val coconutActions = remember(graph) { CoconutSongActions(graph) }
+        var networkOpen by remember { mutableStateOf(false) }
+        val audiobookFolders = rememberAudiobookFolderToggle(graph)
+        AudiobookResumeEffect(graph)
         val songActions = rememberSongActions(
             graph,
             showSnackbar,
@@ -1147,6 +1151,12 @@ private fun AppRoot(
                             LocalLibraryFolderReveal provides libraryReveal,
                             LocalLibraryGroupReveal provides libraryGroupReveal,
                             *songActions.provided(),
+                            LocalCoconutSongActions provides coconutActions,
+                            LocalAudiobookFolders provides audiobookFolders,
+                            LocalOpenNetworkSources provides graph.coconut?.network?.let { { networkOpen = true } },
+                LocalCoconutSongActions provides coconutActions,
+                LocalAudiobookFolders provides audiobookFolders,
+                LocalOpenNetworkSources provides graph.coconut?.network?.let { { networkOpen = true } },
                             LocalCaptchaResolver provides captchaResolver,
                             LocalSignInResolver provides signInResolver,
                         ) {
@@ -1434,7 +1444,13 @@ private fun AppRoot(
                 LocalCaptchaResolver provides captchaResolver,
                 LocalSignInResolver provides signInResolver,
                 *songActions.provided(),
+                LocalCoconutSongActions provides coconutActions,
+                LocalAudiobookFolders provides audiobookFolders,
+                LocalOpenNetworkSources provides graph.coconut?.network?.let { { networkOpen = true } },
             ) {
+                coconutActions.Dialogs()
+                val network = graph.coconut?.network
+                if (networkOpen && network != null) NetworkSourcesDialog(graph, network, coordinator) { networkOpen = false }
                 if (nowPlayingOpen) {
                     NowPlayingScreen(
                         graph,

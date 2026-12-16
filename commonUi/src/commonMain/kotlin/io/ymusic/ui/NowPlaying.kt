@@ -2864,12 +2864,35 @@ private fun CoconutNowPlaying(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val coconutLyrics = LocalCoconutSongActions.current
+                val lyricsScope = rememberCoroutineScope()
                 ActionIcon(
                     FIcons.QuoteBubble,
                     stringResource(Res.string.menu_search_lyrics),
                     tint = DesignColors.InkSecondary,
-                    onClick = { current?.let { uriHandler.openUri(lyricsSearchUrl(it)) } },
+                    onClick = {
+                        val local = current as? io.ymusic.player.PlayableItem.LocalMedia
+                        val store = graph.mediaStore
+                        if (local?.mediaId != null && store != null && coconutLyrics != null) {
+                            // Local song: its lyrics (embedded / .lrc / imported), synced when LRC; the dialog
+                            // keeps YMusic's web search a tap away via the old menu entry.
+                            lyricsScope.launch {
+                                val song = store.findItem(local.mediaId!!)
+                                if (song != null) coconutLyrics.nowPlayingLyrics = song
+                                else uriHandler.openUri(lyricsSearchUrl(local))
+                            }
+                        } else {
+                            current?.let { uriHandler.openUri(lyricsSearchUrl(it)) }
+                        }
+                    },
                 )
+                coconutLyrics?.nowPlayingLyrics?.let { song ->
+                    graph.mediaStore?.let { store ->
+                        LyricsDialog(graph, store, song, positionMs = { player.progress.value.positionMs }) {
+                            coconutLyrics.nowPlayingLyrics = null
+                        }
+                    }
+                }
                 if (outputPicker != null) {
                     ActionIcon(
                         FIcons.Airplayaudio,

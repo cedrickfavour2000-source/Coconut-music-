@@ -222,6 +222,31 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Coconut: Share → "Add to Coconut" for audio files (one or many). -->
+        <activity
+            android:name=".ShareImportActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:label="Add to Coconut"
+            android:theme="@style/Theme.YMusicV4.Share">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/ogg" />
+                <data android:mimeType="application/x-flac" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".QrScanActivity"
             android:exported="false"
@@ -261,6 +286,19 @@
             android:name=".DownloadForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Coconut lyrics widget; see LyricsWidget. -->
+        <receiver
+            android:name=".LyricsWidget"
+            android:exported="false"
+            android:label="Coconut lyrics">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lyrics_info" />
+        </receiver>
 
         <!-- Home-screen player widgets; see PlayerWidgets. -->
         <receiver

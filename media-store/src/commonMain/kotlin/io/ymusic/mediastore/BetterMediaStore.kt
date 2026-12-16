@@ -10,6 +10,7 @@ import io.ymusic.mediastore.model.Playlist
 import io.ymusic.mediastore.model.PlaylistItem
 import io.ymusic.mediastore.model.PlaylistItemDetail
 import io.ymusic.mediastore.model.PlaylistSnapshot
+import io.ymusic.mediastore.model.TagFields
 import kmpcommon.uri.Uri
 import kotlinx.coroutines.flow.Flow
 
@@ -140,6 +141,28 @@ interface BetterMediaStore {
 
     /** Emits the ordered membership of [playlistId] initially and on every change. */
     fun playlistChanges(playlistId: Long): Flow<List<PlaylistItem>>
+
+    // ---- Coconut ----
+
+    /** Star ratings (1..5) of every rated item, by item id. */
+    suspend fun ratings(): Map<Long, Int>
+
+    /** Set [itemId]'s star rating, 0 clears it. */
+    suspend fun setRating(itemId: Long, rating: Int)
+
+    /** Audiobook mode: where [itemId] was left off, or null. */
+    suspend fun resumePosition(itemId: Long): Long?
+    suspend fun setResumePosition(itemId: Long, positionMs: Long?)
+
+    /** Mirror tags just written into the file (the tag editor) without waiting for a rescan. */
+    suspend fun updateTags(itemId: Long, tags: TagFields)
+
+    /** Lyrics imported from an .lrc (or typed) for the item with this playlist code. */
+    suspend fun importedLyrics(code: String): String?
+    suspend fun setImportedLyrics(code: String, text: String?)
+
+    /** Emits whenever a rating or resume point changes. */
+    fun statsChanges(): Flow<Unit>
 
     companion object {
         /** Build a store over an already-configured driver (schema created, foreign keys enabled). */

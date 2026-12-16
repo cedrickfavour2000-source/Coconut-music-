@@ -40,4 +40,7 @@ data class MediaItemDraft(
     val youtubeVid: String? = null,
     val youtubeItags: String? = null,
     val loudnessGainDb: Double? = null,
+    val sampleRate: Int? = null,
+    val channels: Int? = null,
+    val bitDepth: Int? = null,
 )

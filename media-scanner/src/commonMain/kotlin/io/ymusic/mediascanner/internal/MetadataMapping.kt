@@ -77,5 +77,16 @@ internal fun MediaFileMetadata.toMediaItemDraft(file: DocumentInfo.File): MediaI
         youtubeVid = videoId,
         youtubeItags = null,
         loudnessGainDb = loudnessGainDb,
+        sampleRate = audio?.sample?.toInt(),
+        channels = audio?.channels,
+        // Bit depth only means something for lossless/PCM; a lossy decoder's s16/fltp is just its output.
+        bitDepth = audio?.takeIf { isLosslessCodec(it.codec) }?.let { if (it.codec.startsWith("dsd")) 1 else it.bitsPerSample },
     )
+}
+
+/** Codecs whose stored bit depth is real (Coconut's Hi-Res filter and audio details). */
+internal fun isLosslessCodec(codec: String): Boolean {
+    val c = codec.lowercase()
+    return c == "flac" || c == "alac" || c == "ape" || c == "wavpack" || c == "tta" || c == "truehd" ||
+        c == "mlp" || c.startsWith("pcm_") || c.startsWith("dsd")
 }

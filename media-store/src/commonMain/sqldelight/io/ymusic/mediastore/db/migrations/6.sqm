@@ -1,0 +1,16 @@
+-- v6 -> v7 (Coconut): audio details for Hi-Res/format filters, star ratings, audiobook resume, imported lyrics.
+ALTER TABLE mediaItem ADD COLUMN sampleRate INTEGER;
+ALTER TABLE mediaItem ADD COLUMN channels INTEGER;
+ALTER TABLE mediaItem ADD COLUMN bitDepth INTEGER;
+
+CREATE TABLE trackStat (
+    itemId       INTEGER PRIMARY KEY REFERENCES mediaItem(id) ON DELETE CASCADE,
+    rating       INTEGER NOT NULL DEFAULT 0,
+    resumeMs     INTEGER
+);
+
+-- Lyrics imported from an .lrc (or typed), keyed by the stable playlist code so they survive moves/rescans.
+CREATE TABLE importedLyrics (
+    code TEXT NOT NULL PRIMARY KEY,
+    text TEXT NOT NULL
+);

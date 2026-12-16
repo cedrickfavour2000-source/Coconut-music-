@@ -266,6 +266,12 @@ class YMusicApplication : Application() {
     /** The current Activity's single-file picker (accepted mime types) — same lifecycle as [folderPicker]. */
     @Volatile var documentOpener: (suspend (List<String>) -> android.net.Uri?)? = null
 
+    /** Coconut: the current Activity's IntentSender launcher (Google Drive consent). */
+    @Volatile var intentSenderLauncher: (suspend (android.content.IntentSender) -> Intent?)? = null
+
+    /** Coconut's platform hooks (tags, lyrics, MusicBrainz, network sources); built with the graph. */
+    @Volatile var coconut: CoconutAndroid? = null
+
     /** The current Activity's runtime permission prompt — same lifecycle as [folderPicker]. */
     @Volatile var permissionRequester: (suspend (String) -> Boolean)? = null
 
@@ -565,6 +571,7 @@ class YMusicApplication : Application() {
         AudioFocusCoordinator(this, graph.player, graph.settings, appScope, rootLogger.fork("audio-focus")).start()
         SystemAudioEffects(this, graph.player, graph.settings, appScope, rootLogger.fork("system-audio-fx")).start()
         widgets.attach(graph)
+        LyricsWidgetUpdater.attach(this, appScope, graph)
         graph.pruneUngrantedFolders?.let { prune -> scope.launch { prune() } }
         scope.launch { StartupCleanups(this@YMusicApplication, graph.settings, rootLogger).run() }
         // Same pattern for downloads: any change that (re)starts work also (re)starts the
@@ -734,6 +741,22 @@ class YMusicApplication : Application() {
         // Decided before the graph: a TV signs in through the phone (QR) rather than a WebView it cannot type into.
         AndroidInputMode.init(this)
         val television = AndroidInputMode.isTelevision
+        val coconutPlatform = CoconutAndroid(
+            context = applicationContext,
+            ffmpegBin = File(applicationInfo.nativeLibraryDir, "libffmpeg.so").takeIf { it.exists() }?.absolutePath,
+            mediaStore = shared.mediaStore,
+            settings = shared.settings,
+            scanner = {
+                File(applicationInfo.nativeLibraryDir, "libffmpeg.so").takeIf { it.exists() }?.let {
+                    MediaScanner.create(
+                        shared.mediaStore,
+                        SafDocumentsProvider(applicationContext),
+                        FfmpegMetadataExtractor(FfmpegMetadataGetter(it.absolutePath, AndroidFfInputResolver(contentResolver))),
+                    )
+                }
+            },
+            intentSenderLauncher = { intentSenderLauncher },
+        ).also { coconut = it }
         return AppGraph(
             shared.engines,
             player,
@@ -756,6 +779,7 @@ class YMusicApplication : Application() {
             storeBilling = supportStore,
             remoteConfig = shared.remoteConfig.config,
             mediaStore = shared.mediaStore,
+            coconut = coconutPlatform,
             playHistory = PlayHistoryStore(playHistoryAndroidDriver(this)),
             sponsorBlockApi = shared.api?.let(::ServiceSponsorBlockApi) ?: DirectSponsorBlockApi(shared.http.engine),
             sponsorBlockStore = SqliteSponsorBlockStore(sponsorBlockAndroidDriver(this)),

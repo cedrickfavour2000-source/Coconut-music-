@@ -46,6 +46,9 @@ internal fun DbMediaItem.toModel() = MediaStoreItem(
     lastModified = lastModified,
     createdAt = createdAt,
     loudnessGainDb = loudnessGainDb,
+    sampleRate = sampleRate?.toInt(),
+    channels = channels?.toInt(),
+    bitDepth = bitDepth?.toInt(),
 )
 
 internal fun DbPlaylist.toModel() = Playlist(id = id, name = name, createdAt = createdAt)

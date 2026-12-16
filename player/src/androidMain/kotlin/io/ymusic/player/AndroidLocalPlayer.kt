@@ -50,7 +50,7 @@ import java.io.FileNotFoundException
  * speculatively; the position ticker runs on the main dispatcher (the same thread the player is used on).
  */
 internal class AndroidLocalPlayer(
-    context: Context,
+    private val context: Context,
     private val videoContainer: ViewGroup? = null,
 ) : LocalPlayer,
     AudioSessionSource {
@@ -128,6 +128,7 @@ internal class AndroidLocalPlayer(
                         Player.EVENT_TIMELINE_CHANGED,
                     )
                 ) {
+                    if (events.contains(Player.EVENT_PLAYER_ERROR) && retryWithFallback(player.playerError)) return
                     syncFromPlayer()
                 }
                 if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED)) snapshotProgress()
@@ -226,9 +227,68 @@ internal class AndroidLocalPlayer(
         stop()
     }
 
+    /** Coconut: bumps on every load so a finished background decode only plays if it's still the wanted item. */
+    private var loadToken = 0
+    private var lastLoad: (() -> Unit)? = null
+    private var fallbackTried: Uri? = null
+    private var lastRaw: Uri? = null
+
     override fun load(source: PlayableItem.LocalMedia, startPositionMs: Long, playWhenReady: Boolean, config: PlaybackConfig) {
         if (released) return
-        val uri = source.uri.toPlayableUri()
+        val token = ++loadToken
+        val raw = source.uri.toPlayableUri()
+        lastRaw = raw
+        lastLoad = { decodeThenLoad(token, raw, source, startPositionMs, playWhenReady, config) }
+        fallbackTried = null
+        val cached = LosslessFallback.cached(context, raw)
+        if (cached == null && LosslessFallback.needsTranscode(context, raw)) {
+            decodeThenLoad(token, raw, source, startPositionMs, playWhenReady, config)
+            return
+        }
+        loadResolved(cached ?: raw, startPositionMs, playWhenReady, config)
+    }
+
+    /** Coconut lossless fallback: decode [raw] to FLAC off the main thread, then load that. */
+    private fun decodeThenLoad(token: Int, raw: Uri, source: PlayableItem.LocalMedia, startPositionMs: Long, playWhenReady: Boolean, config: PlaybackConfig) {
+        fallbackTried = raw
+        player.stop()
+        player.clearMediaItems()
+        _status.update { it.copy(state = PlaybackState.Prepared(playWhenReady, buffering = true, ended = false)) }
+        _progress.value = Progress(positionMs = startPositionMs)
+        scope.launch {
+            val decoded = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { LosslessFallback.transcode(context, raw) }.getOrNull()
+            }
+            if (released || token != loadToken) return@launch
+            if (decoded == null) {
+                failLoad(PlayerError("E60016", "This file's format can't be decoded on this device", canRetry = false))
+            } else {
+                loadResolved(decoded, startPositionMs, playWhenReady, config)
+            }
+        }
+    }
+
+    /** Coconut: a local file ExoPlayer opened but couldn't decode (e.g. ALAC without a MediaCodec) gets one ffmpeg retry. */
+    private fun retryWithFallback(error: PlaybackException?): Boolean {
+        error ?: return false
+        val decodeFailure = error.errorCode in setOf(
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        )
+        val uri = player.currentMediaItem?.localConfiguration?.uri ?: return false
+        if (!decodeFailure || uri.scheme == "http" || uri.scheme == "https" || fallbackTried != null) return false
+        if (uri.path?.contains("coconut-lossless") == true || uri != lastRaw) return false
+        val retry = lastLoad ?: return false
+        retry()
+        return true
+    }
+
+    private fun loadResolved(uri: Uri, startPositionMs: Long, playWhenReady: Boolean, config: PlaybackConfig) {
         val failedPreload = preloadError
         preloadError = null
         if (failedPreload != null && failedPreload.first.localConfiguration?.uri == uri) {
@@ -299,7 +359,19 @@ internal class AndroidLocalPlayer(
 
     override fun preload(source: PlayableItem.LocalMedia?) {
         if (released) return
-        val mediaItem = source?.let { MediaItem.fromUri(it.uri.toPlayableUri()) }
+        // Coconut: a file that needs the ffmpeg decode is warmed in the background, not preloaded raw.
+        val mediaItem = source?.let { src ->
+            val raw = src.uri.toPlayableUri()
+            val cached = LosslessFallback.cached(context, raw)
+            when {
+                cached != null -> MediaItem.fromUri(cached)
+                LosslessFallback.needsTranscode(context, raw) -> {
+                    scope.launch(Dispatchers.IO) { runCatching { LosslessFallback.transcode(context, raw) } }
+                    null
+                }
+                else -> MediaItem.fromUri(raw)
+            }
+        }
         val count = player.mediaItemCount
         check(count <= 2) { "unexpected media item count $count" }
         try {

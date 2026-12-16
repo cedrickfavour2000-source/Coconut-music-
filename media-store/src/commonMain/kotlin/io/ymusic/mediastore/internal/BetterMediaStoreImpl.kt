@@ -5,6 +5,7 @@ import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.db.SqlDriver
 import io.ymusic.mediastore.BetterMediaStore
+import io.ymusic.mediastore.model.TagFields
 import io.ymusic.mediastore.db.MediaStoreDatabase
 import io.ymusic.mediastore.model.BucketDraft
 import io.ymusic.mediastore.model.MediaItemDraft
@@ -39,6 +40,7 @@ internal class BetterMediaStoreImpl(
     private val itemQ = db.mediaItemQueries
     private val playlistQ = db.playlistQueries
     private val plItemQ = db.playlistItemQueries
+    private val statQ = db.trackStatQueries
 
     @OptIn(ExperimentalTime::class)
     private fun now(): Long = Clock.System.now().toEpochMilliseconds()
@@ -187,6 +189,9 @@ internal class BetterMediaStoreImpl(
         createdAt = ts,
         updatedAt = ts,
         loudnessGainDb = d.loudnessGainDb,
+        sampleRate = d.sampleRate?.toLong(),
+        channels = d.channels?.toLong(),
+        bitDepth = d.bitDepth?.toLong(),
     )
 
     private fun updateItem(bucketId: Long?, d: MediaItemDraft, ts: Long, id: Long) = itemQ.updateItem(
@@ -213,6 +218,9 @@ internal class BetterMediaStoreImpl(
         lastModified = d.lastModified,
         updatedAt = ts,
         loudnessGainDb = d.loudnessGainDb,
+        sampleRate = d.sampleRate?.toLong(),
+        channels = d.channels?.toLong(),
+        bitDepth = d.bitDepth?.toLong(),
         id = id,
     )
 
@@ -405,4 +413,53 @@ internal class BetterMediaStoreImpl(
         driver.addListener(table, listener = listener)
         awaitClose { driver.removeListener(table, listener = listener) }
     }
+
+    // ---- Coconut: ratings, audiobook resume, tag mirror, imported lyrics ----
+
+    override suspend fun ratings(): Map<Long, Int> = withContext(io) {
+        statQ.allRatings().executeAsList().associate { it.itemId to it.rating.toInt() }
+    }
+
+    override suspend fun setRating(itemId: Long, rating: Int): Unit = withContext(io) {
+        db.transaction {
+            statQ.ensureStat(itemId)
+            statQ.setRating(rating.coerceIn(0, 5).toLong(), itemId)
+        }
+    }
+
+    override suspend fun resumePosition(itemId: Long): Long? = withContext(io) {
+        statQ.statFor(itemId).executeAsOneOrNull()?.resumeMs
+    }
+
+    override suspend fun setResumePosition(itemId: Long, positionMs: Long?): Unit = withContext(io) {
+        db.transaction {
+            statQ.ensureStat(itemId)
+            statQ.setResume(positionMs, itemId)
+        }
+    }
+
+    override suspend fun updateTags(itemId: Long, tags: TagFields): Unit = withContext(io) {
+        itemQ.updateTags(
+            title = tags.title,
+            artist = tags.artist,
+            album = tags.album,
+            genre = tags.genre,
+            year = tags.year?.toLong(),
+            trackNumber = tags.trackNumber?.toLong(),
+            updatedAt = now(),
+            id = itemId,
+        )
+        Unit
+    }
+
+    override suspend fun importedLyrics(code: String): String? = withContext(io) {
+        statQ.lyricsFor(code).executeAsOneOrNull()
+    }
+
+    override suspend fun setImportedLyrics(code: String, text: String?): Unit = withContext(io) {
+        if (text.isNullOrBlank()) statQ.deleteLyrics(code) else statQ.putLyrics(code, text)
+        Unit
+    }
+
+    override fun statsChanges(): Flow<Unit> = tableChanges("trackStat")
 }

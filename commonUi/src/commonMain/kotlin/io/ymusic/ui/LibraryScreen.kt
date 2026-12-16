@@ -175,6 +175,16 @@ import io.ymusic.ui.resources.sort_manual
 import io.ymusic.ui.resources.sort_name
 import io.ymusic.ui.resources.sort_track_number
 import io.ymusic.ui.resources.sort_type
+import io.ymusic.ui.resources.coconut_sort_artist
+import io.ymusic.ui.resources.coconut_sort_album
+import io.ymusic.ui.resources.coconut_sort_year
+import io.ymusic.ui.resources.coconut_sort_length
+import io.ymusic.ui.resources.coconut_sort_size
+import io.ymusic.settings.flow
+import io.ymusic.settings.put
+import kotlinx.coroutines.launch
+import io.ymusic.ui.icons.Pencil
+import io.ymusic.ui.icons.Globe
 import io.ymusic.ui.resources.unknown_album
 import io.ymusic.ui.resources.unknown_artist
 import io.ymusic.ui.resources.unknown_genre
@@ -321,7 +331,15 @@ fun LibraryScreen(graph: AppGraph, coordinator: PlaybackCoordinator) {
             val songSelection = rememberMultiSelection<Long>()
             val tabRowSlot = remember { AppBarSlot() }
             val songsSort = rememberSortState("songs", graph.settings)
-            val sortedSongs by remember(loaded.songs, songsSort) { derivedStateOf { songsSort.sort(loaded.songs, songSortOptions) } }
+            val songFilter by remember(graph) { graph.settings.flow(CoconutSettings.songFilter) }.collectAsStateWithLifecycle()
+            val filterContext = rememberSongFilterContext(graph, store)
+            val sortedSongs by remember(loaded.songs, songsSort, songFilter, filterContext) {
+                derivedStateOf {
+                    val (filtered, ordered) = applySongFilter(loaded.songs, songFilter, filterContext)
+                    if (ordered) filtered else songsSort.sort(filtered, songSortOptions)
+                }
+            }
+            val filterScope = rememberCoroutineScope()
             // Keyed on membership: a re-sort keeps what Select all restores.
             val songIdSet = remember(loaded.songs) { loaded.songs.mapTo(HashSet()) { it.id } }
             LaunchedEffect(songIdSet) {
@@ -477,9 +495,14 @@ fun LibraryScreen(graph: AppGraph, coordinator: PlaybackCoordinator) {
                                             coordinator,
                                             selection = songSelection,
                                             header = {
-                                                SortBar(songSortOptions.map { it.label }, songsSort) {
-                                                    LibraryChip(stringResource(Res.string.shuffle_all), selected = false, icon = FIcons.Shuffle) {
-                                                        coordinator.playLocal(songs, songs.indices.random(), shuffle = true)
+                                                Column {
+                                                    SortBar(songSortOptions.map { it.label }, songsSort) {
+                                                        LibraryChip(stringResource(Res.string.shuffle_all), selected = false, icon = FIcons.Shuffle) {
+                                                            if (songs.isNotEmpty()) coordinator.playLocal(songs, songs.indices.random(), shuffle = true)
+                                                        }
+                                                    }
+                                                    SongFilterChips(loaded.songs, songFilter) { f ->
+                                                        filterScope.launch { graph.settings.put(CoconutSettings.songFilter, f) }
                                                     }
                                                 }
                                             },
@@ -866,6 +889,12 @@ private val songSortOptions = listOf(
     SortOption(Res.string.sort_date_added, compareBy { it.createdAt }),
     SortOption(Res.string.sort_type, compareBy({ if (it.videoCodec != null) 1 else 0 }, { it.title.lowercase() })),
     SortOption(Res.string.sort_track_number, compareBy({ it.trackNumber == null }, { it.trackNumber }, { it.title.lowercase() })),
+    // Coconut: artist / album / year / length / file size.
+    SortOption(Res.string.coconut_sort_artist, compareBy({ it.artist == null }, { it.artist?.lowercase() }, { it.album?.lowercase() }, { it.trackNumber })),
+    SortOption(Res.string.coconut_sort_album, compareBy({ it.album == null }, { it.album?.lowercase() }, { it.trackNumber })),
+    SortOption(Res.string.coconut_sort_year, compareBy({ it.year == null }, { it.year }, { it.title.lowercase() })),
+    SortOption(Res.string.coconut_sort_length, compareBy { it.durationMs ?: 0 }),
+    SortOption(Res.string.coconut_sort_size, compareBy { it.fileSize }),
 )
 
 /** Folders in the Folders tab — Name / date added, sharing the tab's one sort control with the
@@ -1022,8 +1051,11 @@ private fun folderActions(
     val downloadLocation = stringResource(Res.string.menu_download_location)
     val revealInFileManager = LocalRevealInFileManager.current
     val revealInFileManagerLabel = revealInFileManager?.let { stringResource(it.label) }
+    val audiobook = LocalAudiobookFolders.current
+    val audiobookLabel = "Audiobook mode"
     return ItemActions(
         buildList {
+            if (audiobook != null && !bucket.excluded) add(audiobookLabel to { audiobook.second(bucket.id) })
             when {
                 bucket.parentId == null -> add(remove to { onRemove(bucket) })
                 bucket.excluded -> add(include to { onInclude(bucket) })
@@ -1036,7 +1068,10 @@ private fun folderActions(
                 add(revealInFileManagerLabel to { revealInFileManager.reveal(bucket.uri.toString()) })
             }
         },
-        checked = if (isDownloadLocation) setOf(downloadLocation) else emptySet(),
+        checked = buildSet {
+            if (isDownloadLocation) add(downloadLocation)
+            if (audiobook?.first?.invoke(bucket.id) == true) add(audiobookLabel)
+        },
     )
 }
 
@@ -1776,6 +1811,9 @@ private fun FoldersToolbar(
         if (rescan != null && scanController != null) {
             RescanButton(rescan, scanController)
         }
+        LocalOpenNetworkSources.current?.let { open ->
+            ActionIcon(FIcons.Globe, "Network sources", tint = DesignColors.InkSoft, onClick = open)
+        }
         Spacer(Modifier.weight(1f))
         if (sort != null) SortControl(sortLabels, sort)
     }
@@ -1939,6 +1977,9 @@ private fun SongSelectionBar(
     val ids = songs.map { it.id }
     SelectionBar(selected.size, selection.allSelected(ids), selection::end, { selection.toggleAll(ids) }) {
         ActionIcon(FIcons.TextBadgePlus, stringResource(Res.string.cd_add_to_playlist)) { onAddToPlaylist(selected) }
+        LocalCoconutSongActions.current?.takeIf { it.canEditTags }?.let { coconut ->
+            ActionIcon(FIcons.Pencil, "Edit tags") { if (selected.isNotEmpty()) coconut.editFor = selected }
+        }
         onDelete?.let { delete ->
             ActionIcon(FIcons.Trash, stringResource(Res.string.menu_remove_from_disk)) { delete(selected) }
         }
@@ -2047,9 +2088,15 @@ private fun songActions(song: MediaStoreItem, coordinator: PlaybackCoordinator, 
     val goToAlbum = stringResource(Res.string.menu_go_to_album)
     val selectLabel = stringResource(Res.string.downloads_action_select)
     val liveLocked = LocalLiveLocked.current
+    val coconut = LocalCoconutSongActions.current
     return ItemActions(
         buildList {
             add(play to { coordinator.playLocalSingle(song) })
+            if (coconut != null) {
+                add("Song info & rating" to { coconut.infoFor = song })
+                if (coconut.canEditTags) add("Edit tags" to { coconut.editFor = listOf(song) })
+                add("Lyrics" to { coconut.lyricsFor = song })
+            }
             add(next to { coordinator.queueLocalNext(listOf(song)) })
             add(last to { coordinator.queueLocalLast(listOf(song)) })
             if (addToPlaylist != null) add(addToPlaylistLabel to { addToPlaylist(song) })
